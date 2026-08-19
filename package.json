@@ -28,7 +28,9 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.106.2",
     "react": "^19.2.5",
+    "react-activity-calendar": "^3.2.1",
     "react-dom": "^19.2.5",
+    "react-github-calendar": "^5.0.8",
     "react-router-dom": "^7.16.0"
   }
 }

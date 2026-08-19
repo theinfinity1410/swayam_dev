@@ -16,6 +16,7 @@ const EMPTY_EXP = {
   techStack: [],
   companyUrl: '',
   companyLogo: '',
+  logo: '',
   displayOrder: 1,
 };
 
@@ -94,6 +95,10 @@ function ExpModal({ exp, onSave, onClose }) {
           <div className="cms-form-row">
             <label>company url</label>
             <input className="cms-text-input" value={form.companyUrl} onChange={(e) => set('companyUrl', e.target.value)} placeholder="https://company.com" />
+          </div>
+          <div className="cms-form-row">
+            <label>company logo (url)</label>
+            <input className="cms-text-input" value={form.logo} onChange={(e) => set('logo', e.target.value)} placeholder="https://example.com/logo.png" />
           </div>
         </div>
         <div className="cms-modal-footer">
