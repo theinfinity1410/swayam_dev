@@ -17,6 +17,9 @@
   3. Fill in VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env
   4. Run `node scripts/seed.js` to seed initial content
   5. Visit /admin to log in and enter edit mode
+  6. If saving ventures or open source reports a missing column, run
+     supabase/migrations/20261213160000_add_open_source_and_stealth_startup.sql
+     in the Supabase SQL editor (safe to re-run).
 */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -34,6 +37,7 @@ import EditableSkills from './components/cms/EditableSkills';
 import EditableExperience from './components/cms/EditableExperience';
 import EditableProject from './components/cms/EditableProject';
 import ResumeUpload from './components/cms/ResumeUpload';
+import { mergeSkills, mergeStats, resolveResume, resolveSectionList, resumeFrameSrc, shouldAppendPlus, withPlusSuffix } from './lib/content';
 
 /* ═══════════════════════════════════════════════
    LOCAL FALLBACK CONFIG
@@ -60,9 +64,12 @@ export const CONFIG = {
   },
 
   stats: {
-    yearsExperience: "3",
-    recordsProcessed: "15M+",
-    projectsBuilt: "10",
+    yearsExperience: "100+",
+    yearsExperienceLabel: "b2b businesses onboarded",
+    recordsProcessed: "105+",
+    recordsProcessedLabel: "production tenants served",
+    projectsBuilt: "99.27%",
+    projectsBuiltLabel: "pension forecast accuracy",
   },
 
   about: {
@@ -76,10 +83,10 @@ export const CONFIG = {
   },
 
   skills: {
-    languages: ["Python", "Go", "TypeScript", "Java", "C", "C++"],
-    frameworks: ["FastAPI", "Flask", "Gin", "Celery", "Prisma"],
-    infrastructure: ["AWS", "Docker", "Kubernetes", "Terraform", "PostgreSQL", "Redis", "GCP", "Azure"],
-    aiml: ["LangChain", "LangGraph", "HuggingFace", "Pinecone", "OpenAI API", "FAISS"],
+    languages: ["Python", "TypeScript", "JavaScript", "Go", "Java", "C++", "Bash", "SQL"],
+    frameworks: ["FastAPI", "Flask", "Node.js", "Express", "React", "TanStack", "gRPC", "BullMQ"],
+    infrastructure: ["AWS", "GCP", "Azure", "Vercel", "Docker", "Kubernetes", "Terraform", "PostgreSQL", "MySQL", "MongoDB", "Supabase", "Redis", "NGINX", "GitHub Actions"],
+    aiml: ["LangChain", "LangGraph", "Langfuse", "Claude SDK", "OpenAI API", "Bedrock", "Ollama", "RAG", "MCP", "Evals"],
   },
 
   experience: [
@@ -242,10 +249,12 @@ export const CONFIG = {
     twitter: "x.com/infinity_1410",
   },
 
+  // Bundled AI Engineering resume. An admin upload newer than
+  // lastUpdated replaces this in the modal; /resume.pdf stays this file.
   resume: {
-    fileName: "resume.pdf",
+    fileName: "Swayam_Gosavi_AI_Resume.pdf",
     url: "/resume.pdf",
-    lastUpdated: "",
+    lastUpdated: "2026-12-13T00:00:00.000Z",
   },
 
   seo: {
@@ -262,17 +271,17 @@ function useResolvedContent(supabaseContent) {
   return {
     ...CONFIG,
     hero: { ...CONFIG.hero, ...supabaseContent.hero },
-    stats: { ...CONFIG.stats, ...supabaseContent.stats },
+    stats: mergeStats(CONFIG.stats, supabaseContent.stats),
     about: { ...CONFIG.about, ...supabaseContent.about },
-    skills: { ...CONFIG.skills, ...supabaseContent.skills },
+    skills: mergeSkills(CONFIG.skills, supabaseContent.skills),
     experience: supabaseContent.experience || CONFIG.experience,
     currently_building: supabaseContent.currently_building || CONFIG.currently_building,
     projects: supabaseContent.projects || CONFIG.projects,
-    open_source: supabaseContent.open_source || CONFIG.open_source,
-    stealth_startup: supabaseContent.stealth_startup || CONFIG.stealth_startup,
+    open_source: resolveSectionList(supabaseContent, 'open_source', CONFIG.open_source),
+    stealth_startup: resolveSectionList(supabaseContent, 'stealth_startup', CONFIG.stealth_startup),
     also_built: supabaseContent.also_built || CONFIG.also_built,
     contact: { ...CONFIG.contact, ...supabaseContent.contact },
-    resume: { ...CONFIG.resume, ...supabaseContent.resume },
+    resume: resolveResume(CONFIG.resume, supabaseContent.resume),
     seo: { ...CONFIG.seo, ...supabaseContent.seo },
   };
 }
@@ -321,32 +330,35 @@ function useReveal(loading) {
 /* ═══════════════════════════════════════════════
    COMPONENT: PDF Modal
    ═══════════════════════════════════════════════ */
-function PDFModal({ onClose, resumeUrl }) {
+function PDFModal({ onClose, resume, onSaveResume }) {
   useEffect(() => {
     const handleKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
+  const url = resumeFrameSrc(resume || CONFIG.resume);
+
   const handleDownload = () => {
     const a = document.createElement('a');
-    a.href = resumeUrl || CONFIG.resume.url;
-    a.download = 'swayam_gosavi_resume.pdf';
+    a.href = url;
+    a.download = resume?.fileName || 'swayam_gosavi_resume.pdf';
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     a.click();
   };
-
-  const url = resumeUrl || CONFIG.resume.url;
 
   return (
     <div className="pdf-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
         <div className="pdf-modal-header">
-          <span className="pdf-filename">resume.pdf</span>
+          <span className="pdf-filename">{resume?.fileName || 'resume.pdf'}</span>
           <div className="pdf-header-btns">
             <button className="pdf-header-btn" onClick={handleDownload}>download ↓</button>
             <button className="pdf-header-btn close-btn" onClick={onClose}>✕ close</button>
           </div>
         </div>
+        <ResumeUpload resume={resume} onSave={onSaveResume} />
         <div className="pdf-viewer-container" style={{ flex: 1, width: '100%' }}>
           <iframe 
             src={url} 
@@ -780,24 +792,21 @@ function Hero({ openPDF, content, updateSection }) {
       </p>
 
       <div className="skimmer-bar">
-        <div className="skim-stat">
-          <span className="skim-number">
-            <EditableText value={stats.yearsExperience} onSave={saveStats('yearsExperience')} as="span" />
-          </span>
-          <span className="skim-label">yrs production backend experience</span>
-        </div>
-        <div className="skim-stat">
-          <span className="skim-number">
-            <EditableText value={stats.recordsProcessed} onSave={saveStats('recordsProcessed')} as="span" />
-          </span>
-          <span className="skim-label">records processed in prod</span>
-        </div>
-        <div className="skim-stat">
-          <span className="skim-number">
-            <EditableText value={stats.projectsBuilt} onSave={saveStats('projectsBuilt')} as="span" />+
-          </span>
-          <span className="skim-label">shipped projects backend · ai · cloud</span>
-        </div>
+        {[
+          { valueKey: 'yearsExperience', labelKey: 'yearsExperienceLabel', plus: false },
+          { valueKey: 'recordsProcessed', labelKey: 'recordsProcessedLabel', plus: false },
+          { valueKey: 'projectsBuilt', labelKey: 'projectsBuiltLabel', plus: true },
+        ].map(({ valueKey, labelKey, plus }) => (
+          <div className="skim-stat" key={valueKey}>
+            <span className="skim-number">
+              <EditableText value={stats[valueKey]} onSave={saveStats(valueKey)} as="span" />
+              {plus && shouldAppendPlus(stats[valueKey]) ? '+' : null}
+            </span>
+            <span className="skim-label">
+              <EditableText value={stats[labelKey]} onSave={saveStats(labelKey)} as="span" />
+            </span>
+          </div>
+        ))}
       </div>
 
       <p className="hero-desc">
@@ -818,7 +827,7 @@ function Hero({ openPDF, content, updateSection }) {
 /* ═══════════════════════════════════════════════
    COMPONENT: About
    ═══════════════════════════════════════════════ */
-function About({ content, updateSection }) {
+function About({ content, updateSection, contentReady = true }) {
   const about = content.about;
   const skills = content.skills;
 
@@ -851,6 +860,7 @@ function About({ content, updateSection }) {
         <div className="skills-col">
           <EditableSkills
             skills={skills}
+            contentReady={contentReady}
             onSave={(newSkills) => updateSection('skills', newSkills)}
             renderGroup={(label, items) => (
               <div key={label} className="skill-group">
@@ -1310,7 +1320,7 @@ function Stats({ theme }) {
         const topLang = Object.entries(langMap).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Python';
         setGh({ repos: user.public_repos, followers: user.followers, stars, topLang, commits: commitData?.total_count ?? null });
       })
-      .catch(() => setGh({ repos: CONFIG.stats.projectsBuilt + '+', followers: '--', stars: '--', topLang: 'Python', commits: null }))
+      .catch(() => setGh({ repos: withPlusSuffix(CONFIG.stats.projectsBuilt), followers: '--', stars: '--', topLang: 'Python', commits: null }))
       .finally(() => setGhLoading(false));
   }, []);
 
@@ -1750,6 +1760,10 @@ function Footer({ content, openPDF, updateSection }) {
   return (
     <footer>
       <div className="footer-inner">
+        <ResumeUpload
+          resume={content.resume}
+          onSave={(newResume) => updateSection('resume', newResume)}
+        />
         <div className="footer-top" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '16px' }}>
           <div style={{ fontStyle: 'italic', fontSize: '11px', color: 'var(--text-dim)' }}>$ echo "building now"</div>
           <div className="footer-social" style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1801,7 +1815,7 @@ function PortfolioPage() {
   const openPDF = useCallback(() => setPdfOpen(true), []);
   const closePDF = useCallback(() => setPdfOpen(false), []);
 
-  const resumeUrl = content.resume?.url || '/resume.pdf';
+  const saveResume = useCallback((newResume) => updateSection('resume', newResume), [updateSection]);
 
   /* No blocking loader — render immediately with CONFIG defaults.
      Supabase data will merge in seamlessly when it arrives. */
@@ -1817,7 +1831,7 @@ function PortfolioPage() {
       />
       <main>
         <Hero openPDF={openPDF} content={content} updateSection={updateSection} />
-        <About content={content} updateSection={updateSection} />
+        <About content={content} updateSection={updateSection} contentReady={!contentLoading} />
         <Experience content={content} updateSection={updateSection} />
         <StealthStartup content={content} updateSection={updateSection} />
         <CurrentlyBuilding content={content} updateSection={updateSection} />
@@ -1827,7 +1841,13 @@ function PortfolioPage() {
         <Stats theme={theme} />
       </main>
       <Footer content={content} openPDF={openPDF} updateSection={updateSection} />
-      {pdfOpen && <PDFModal onClose={closePDF} resumeUrl={resumeUrl} />}
+      {pdfOpen && (
+        <PDFModal
+          onClose={closePDF}
+          resume={content.resume}
+          onSaveResume={saveResume}
+        />
+      )}
       <CMSToolbar onSignOut={async () => { await signOut(); window.location.href = '/'; }} />
     </CMSContext.Provider>
   );

@@ -24,6 +24,7 @@ export default function EditableProject({
   const { isAdmin } = useCMS();
   const [modalItem, setModalItem] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
 
   if (!isAdmin) {
     return <>{items.map((item, i) => renderItem(item, i))}</>;
@@ -33,7 +34,14 @@ export default function EditableProject({
 
   const save = async (list) => {
     setSaving(true);
-    try { await onSave(list); } finally { setSaving(false); }
+    setError(null);
+    try {
+      await onSave(list);
+    } catch (err) {
+      setError(err.message || 'save failed');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveItem = async (entry) => {
@@ -71,9 +79,10 @@ export default function EditableProject({
           {renderItem(item, i)}
         </div>
       ))}
-      <button className="cms-add-entry-btn" onClick={() => setModalItem({})}>
+      <button className="cms-add-entry-btn" onClick={() => setModalItem({})} disabled={saving}>
         + {addLabel}
       </button>
+      {error && <p className="cms-error">{error}</p>}
       {modalItem !== null && (
         <ProjectModal
           item={modalItem}

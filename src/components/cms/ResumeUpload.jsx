@@ -5,10 +5,15 @@ import { supabase } from '../../lib/supabase';
 /**
  * ResumeUpload
  *
- * Renders an upload button (only in admin mode) that:
- * 1. Uploads a PDF to Supabase Storage bucket 'resume'
- * 2. Replaces the existing resume.pdf
- * 3. Calls onSave({ fileName, url, lastUpdated }) to update the resume JSON field
+ * Shown only in edit mode (the contact section that used to host it is
+ * not mounted, so the portfolio page places this in the resume modal
+ * and the footer).
+ *
+ * 1. Uploads the PDF to the public Supabase Storage bucket `resume`,
+ *    always as resume.pdf (upsert).
+ * 2. Writes { fileName, url, lastUpdated } onto the site_content.resume
+ *    column. A lastUpdated newer than the bundled file makes the modal
+ *    use this object; until then /resume.pdf is what visitors get.
  *
  * Props:
  *   resume   — { fileName, url, lastUpdated }
@@ -40,9 +45,9 @@ export default function ResumeUpload({ resume, onSave }) {
 
       if (uploadError) throw uploadError;
 
-      // Get the public URL
+      // Public URL of the object we just replaced. The modal appends
+      // lastUpdated as a query param so the iframe doesn't keep the old PDF.
       const { data } = supabase.storage.from('resume').getPublicUrl('resume.pdf');
-      const publicUrl = `${data.publicUrl}?t=${Date.now()}`; // bust cache
 
       await onSave({
         fileName: file.name,
